@@ -1,0 +1,155 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/schemas/plan_step_contract.schema.json",
+  "title": "PlanStep",
+  "type": "object",
+  "required": [
+    "id",
+    "run_id",
+    "action",
+    "args",
+    "timeout_ms",
+    "retry",
+    "preconditions",
+    "success_predicate"
+  ],
+  "properties": {
+    "id": { "type": "string", "description": "Unique step id (ULID/UUID)." },
+    "run_id": { "type": "string", "description": "Top-level run id for correlation." },
+    "parent_step_id": { "type": "string", "nullable": true },
+    "seq": { "type": "integer", "minimum": 0 },
+    "action": {
+      "type": "string",
+      "enum": [
+        "navigate",
+        "wait_visible",
+        "wait_exists",
+        "wait_network_idle",
+        "fill",
+        "click",
+        "submit",
+        "parse_results",
+        "invoke_skill",
+        "custom"
+      ]
+    },
+    "args": {
+      "type": "object",
+      "description": "Action-specific arguments.",
+      "properties": {
+        "url": { "type": "string" },
+        "locator": {
+          "type": "object",
+          "description": "Semantic or concrete locator.",
+          "properties": {
+            "kind": { "type": "string", "enum": ["semantic", "css", "xpath", "a11y"] },
+            "role": { "type": "string" },
+            "name": { "type": "string" },
+            "text": { "type": "string" },
+            "aria_label": { "type": "string" },
+            "css": { "type": "string" },
+            "xpath": { "type": "string" },
+            "data_testid": { "type": "string" }
+          },
+          "required": ["kind"]
+        },
+        "text": { "type": "string" },
+        "skill_id": { "type": "string" },
+        "params": { "type": "object", "additionalProperties": true },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "locator": { "$ref": "#/$defs/locator" },
+              "value": { "type": "string" }
+            },
+            "required": ["locator", "value"]
+          }
+        }
+      }
+    },
+    "preconditions": {
+      "type": "array",
+      "description": "Predicates that must hold before executing the step.",
+      "items": { "$ref": "#/$defs/predicate" }
+    },
+    "success_predicate": {
+      "$ref": "#/$defs/predicate",
+      "description": "Observable condition validating success."
+    },
+    "timeout_ms": { "type": "integer", "minimum": 0 },
+    "retry": {
+      "type": "object",
+      "required": ["max_attempts"],
+      "properties": {
+        "max_attempts": { "type": "integer", "minimum": 1 },
+        "backoff_ms": { "type": "integer", "minimum": 0 },
+        "jitter_ms": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "rollback": { "$ref": "#" },
+    "skill_ref": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "security_policy": {
+      "type": "object",
+      "properties": {
+        "requires_hitl": { "type": "boolean", "default": false },
+        "network_scopes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "observability": {
+      "type": "object",
+      "properties": {
+        "traceparent": { "type": "string" },
+        "span_name": { "type": "string" }
+      }
+    }
+  },
+  "$defs": {
+    "locator": {
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["semantic", "css", "xpath", "a11y"] },
+        "role": { "type": "string" },
+        "name": { "type": "string" },
+        "text": { "type": "string" },
+        "aria_label": { "type": "string" },
+        "css": { "type": "string" },
+        "xpath": { "type": "string" },
+        "data_testid": { "type": "string" }
+      },
+      "required": ["kind"]
+    },
+    "predicate": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "args": { "type": "array", "items": {} }
+      },
+      "required": ["name"]
+    }
+  },
+  "examples": [
+    {
+      "id": "01HZYH0PZ2S1E9A3V1SZCRE6M2",
+      "run_id": "01HZYH0K9V1J4P8Z6C0JT3H6B0",
+      "seq": 2,
+      "action": "click",
+      "args": {
+        "locator": {"kind": "semantic", "role": "button", "name": "Sign In"}
+      },
+      "timeout_ms": 8000,
+      "retry": {"max_attempts": 2, "backoff_ms": 300, "jitter_ms": 100},
+      "skill_ref": {"id": "skill.login.submit", "version": 3},
+      "security_policy": {"requires_hitl": false},
+      "preconditions": [{"name": "visible", "args": [{"kind": "semantic", "role": "button", "name": "Sign In"}]}],
+      "success_predicate": {"name": "network_idle", "args": []}
+    }
+  ]
+}

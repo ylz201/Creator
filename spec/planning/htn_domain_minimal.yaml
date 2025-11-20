@@ -1,0 +1,205 @@
+version: 0.1
+domain: web_htn_minimal
+description: |
+  Minimal HTN domain for Web automation covering three archetypal tasks:
+  - login(site)
+  - search(site, query)
+  - submit_form(form_id, fields)
+
+  This is a pragmatic, implementation-oriented HTN sketch intended to be
+  translated into a concrete HTN planner format, or used directly as a
+  machine-readable plan template. Primitive actions align with MCP/CDP calls.
+
+types:
+  - site
+  - url
+  - locator   # semantic or concrete selector
+  - text
+  - secret
+  - query
+  - form_id
+
+predicates:
+  - name: at_url
+    args: [url]
+  - name: visible
+    args: [locator]
+  - name: exists
+    args: [locator]
+  - name: input_value_is
+    args: [locator, text]
+  - name: network_idle
+    args: []
+  - name: logged_in
+    args: [site]
+  - name: form_submitted
+    args: [form_id]
+  - name: results_present
+    args: [locator]   # container locator for results
+  - name: entry_available
+    args: [text]
+  - name: hot_products_cached
+    args: [text]
+  - name: security_blocked
+    args: [text]
+  - name: fallback_available
+    args: [text]
+
+primitives:
+  - name: navigate
+    args: [url]
+    effects:
+      - at_url(url)
+  - name: wait_visible
+    args: [locator, timeout_ms]
+    preconditions: []
+  - name: wait_exists
+    args: [locator, timeout_ms]
+    preconditions: []
+  - name: wait_network_idle
+    args: [timeout_ms]
+    preconditions: []
+    effects:
+      - network_idle()
+  - name: fill
+    args: [locator, text]
+    preconditions:
+      - visible(locator)
+    effects:
+      - input_value_is(locator, text)
+  - name: click
+    args: [locator]
+    preconditions:
+      - visible(locator)
+  - name: submit
+    args: [locator]   # button or form element
+    preconditions:
+      - visible(locator)
+  - name: invoke_skill
+    args: [text, dict]
+    description: "Invoke a published skill by id with params (e.g., official hotlist fetch)."
+
+semantic_locators:
+  # Examples of semantic locators used by primitives (resolved by executor)
+  examples:
+    - kind: semantic
+      role: textbox
+      name: Email
+    - kind: semantic
+      role: textbox
+      name: Password
+    - kind: semantic
+      role: button
+      name: Sign In
+    - kind: semantic
+      role: searchbox
+      name: Search products
+
+tasks:
+  - task: login
+    params: [site, secret email, secret password]
+    methods:
+      - name: login_with_form
+        preconditions:
+          - at_url(${site.login_url})
+        subtasks:
+          - wait_visible: { locator: {kind: semantic, role: textbox, name: Email}, timeout_ms: 10000 }
+          - wait_visible: { locator: {kind: semantic, role: textbox, name: Password}, timeout_ms: 10000 }
+          - fill: { locator: {kind: semantic, role: textbox, name: Email}, text: ${email} }
+          - fill: { locator: {kind: semantic, role: textbox, name: Password}, text: ${password} }
+          - click: { locator: {kind: semantic, role: button, name: Sign In} }
+          - wait_network_idle: { timeout_ms: 15000 }
+        effects:
+          - logged_in(${site})
+      - name: login_navigate_then_form
+        preconditions: []
+        subtasks:
+          - navigate: { url: ${site.login_url} }
+          - wait_visible: { locator: {kind: semantic, role: textbox, name: Email}, timeout_ms: 10000 }
+          - fill: { locator: {kind: semantic, role: textbox, name: Email}, text: ${email} }
+          - fill: { locator: {kind: semantic, role: textbox, name: Password}, text: ${password} }
+          - click: { locator: {kind: semantic, role: button, name: Sign In} }
+          - wait_network_idle: { timeout_ms: 15000 }
+        effects:
+          - logged_in(${site})
+
+  - task: search
+    params: [site, query]
+    methods:
+      - name: search_from_home
+        preconditions:
+          - at_url(${site.home_url})
+        subtasks:
+          - wait_visible: { locator: {kind: semantic, role: searchbox, name: Search products}, timeout_ms: 10000 }
+          - fill: { locator: {kind: semantic, role: searchbox, name: Search products}, text: ${query} }
+          - click: { locator: {kind: semantic, role: button, name: Search} }
+          - wait_exists: { locator: {kind: semantic, role: region, name: Results}, timeout_ms: 15000 }
+        effects:
+          - results_present({kind: semantic, role: region, name: Results})
+      - name: search_via_nav
+        preconditions: []
+        subtasks:
+          - navigate: { url: ${site.search_url} }
+          - wait_visible: { locator: {kind: semantic, role: searchbox, name: Search products}, timeout_ms: 10000 }
+          - fill: { locator: {kind: semantic, role: searchbox, name: Search products}, text: ${query} }
+          - click: { locator: {kind: semantic, role: button, name: Search} }
+          - wait_exists: { locator: {kind: semantic, role: region, name: Results}, timeout_ms: 15000 }
+        effects:
+          - results_present({kind: semantic, role: region, name: Results})
+
+  - task: submit_form
+    params: [form_id, fields]
+    notes: |
+      fields is a list of {locator, value}. Locators are semantic by default.
+    methods:
+      - name: generic_form_submit
+        preconditions:
+          - exists({kind: semantic, role: form, name: ${form_id}})
+        subtasks:
+          - for_each: ${fields}
+            do:
+              - wait_visible: { locator: ${item.locator}, timeout_ms: 10000 }
+              - fill: { locator: ${item.locator}, text: ${item.value} }
+          - submit: { locator: {kind: semantic, role: button, name: Submit} }
+          - wait_network_idle: { timeout_ms: 15000 }
+        effects:
+          - form_submitted(${form_id})
+
+  - task: collect_hot_products
+    params: [site, region, limit]
+    notes: |
+      site payload should expose primary_feed_skill, partner_feed_skill, cache_skill identifiers.
+      Planner must attempt official feed first, then partner intel, then cached snapshot only if necessary.
+    methods:
+      - name: primary_official_feed
+        preconditions:
+          - entry_available(${site.primary_feed_skill})
+        subtasks:
+          - invoke_skill: { skill_id: ${site.primary_feed_skill}, params: { region: ${region}, limit: ${limit} } }
+          - wait_exists: { locator: {kind: semantic, role: region, name: Hotlist grid}, timeout_ms: 15000 }
+        effects:
+          - hot_products_cached(${site.primary_feed_skill})
+      - name: partner_intel_fallback
+        preconditions:
+          - security_blocked(${site.primary_feed_skill})
+          - entry_available(${site.partner_feed_skill})
+        subtasks:
+          - invoke_skill: { skill_id: ${site.partner_feed_skill}, params: { region: ${region}, limit: ${limit} } }
+          - wait_exists: { locator: {kind: semantic, role: region, name: Partner hotlist}, timeout_ms: 15000 }
+        effects:
+          - hot_products_cached(${site.partner_feed_skill})
+      - name: cached_snapshot_fallback
+        preconditions:
+          - security_blocked(${site.primary_feed_skill})
+          - security_blocked(${site.partner_feed_skill})
+          - fallback_available(${site.cache_skill})
+        subtasks:
+          - invoke_skill: { skill_id: ${site.cache_skill}, params: { region: ${region}, limit: ${limit} } }
+        effects:
+          - hot_products_cached(${site.cache_skill})
+
+success_predicates:
+  - login: logged_in(${site})
+  - search: results_present({kind: semantic, role: region, name: Results})
+  - submit_form: form_submitted(${form_id})
+  - collect_hot_products: hot_products_cached(${site.primary_feed_skill}) OR hot_products_cached(${site.partner_feed_skill}) OR hot_products_cached(${site.cache_skill})

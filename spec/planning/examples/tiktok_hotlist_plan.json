@@ -1,0 +1,67 @@
+{
+  "run_id": "01J0HOTLIST0001",
+  "goal": "Find top products on TikTok Shop UK and download one full product record",
+  "plan": [
+    {
+      "id": "01STEPNAV",
+      "seq": 0,
+      "action": "navigate",
+      "args": {"url": "https://merchant.example/login"},
+      "timeout_ms": 8000,
+      "retry": {"max_attempts": 2, "backoff_ms": 200, "jitter_ms": 80},
+      "preconditions": [],
+      "success_predicate": {"name": "at_url", "args": ["https://merchant.example/login"]}
+    },
+    {
+      "id": "01STEPLOGINFORM",
+      "seq": 1,
+      "action": "fill",
+      "args": {
+        "locator": {"kind": "semantic", "role": "textbox", "name": "Email"},
+        "text": "${secrets.tiktok.email}"
+      },
+      "timeout_ms": 6000,
+      "retry": {"max_attempts": 1, "backoff_ms": 0, "jitter_ms": 0},
+      "preconditions": [{"name": "visible", "args": [{"kind": "semantic", "role": "textbox", "name": "Email"}]}],
+      "success_predicate": {"name": "input_value_is", "args": [{"kind": "semantic", "role": "textbox", "name": "Email"}, "${secrets.tiktok.email}"]}
+    },
+    {
+      "id": "01STEPLOGINBTN",
+      "seq": 2,
+      "action": "click",
+      "args": {"locator": {"kind": "semantic", "role": "button", "name": "Sign In"}},
+      "timeout_ms": 6000,
+      "retry": {"max_attempts": 2, "backoff_ms": 300, "jitter_ms": 100},
+      "preconditions": [{"name": "visible", "args": [{"kind": "semantic", "role": "button", "name": "Sign In"}]}],
+      "success_predicate": {"name": "logged_in", "args": ["tiktok_merchant_portal"]},
+      "skill_ref": {"id": "skill.login.submit", "version": 3}
+    },
+    {
+      "id": "01STEPFETCHHOTLIST",
+      "seq": 3,
+      "action": "invoke_skill",
+      "args": {
+        "skill_id": "skill.hotlist.tiktok_official",
+        "params": {"region": "GB", "limit": 20}
+      },
+      "timeout_ms": 15000,
+      "retry": {"max_attempts": 1, "backoff_ms": 0, "jitter_ms": 0},
+      "preconditions": [{"name": "entry_available", "args": ["skill.hotlist.tiktok_official"]}],
+      "success_predicate": {"name": "hot_products_cached", "args": ["skill.hotlist.tiktok_official"]},
+      "skill_ref": {"id": "skill.hotlist.tiktok_official", "version": 1},
+      "security_policy": {"requires_hitl": false}
+    },
+    {
+      "id": "01STEPDOWNLOAD",
+      "seq": 4,
+      "action": "parse_results",
+      "args": {
+        "fields": ["title", "price", "seller", "inventory", "media"]
+      },
+      "timeout_ms": 4000,
+      "retry": {"max_attempts": 1, "backoff_ms": 0, "jitter_ms": 0},
+      "preconditions": [{"name": "hot_products_cached", "args": ["skill.hotlist.tiktok_official"]}],
+      "success_predicate": {"name": "results_present", "args": [{"kind": "semantic", "role": "region", "name": "Downloaded product"}]}
+    }
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/schemas/skill_object.schema.json",
+  "title": "SkillObject",
+  "type": "object",
+  "required": ["id", "name", "version", "description", "symbolic_schema", "exec_code", "policy"],
+  "properties": {
+    "id": { "type": "string", "description": "Skill id (UUID/ULID)." },
+    "name": { "type": "string" },
+    "version": { "type": "integer", "minimum": 1 },
+    "domain": { "type": "string", "description": "e.g., tiktok, shopify, generic" },
+    "description": { "type": "string", "description": "Semantic text for RAG." },
+    "symbolic_schema": {
+      "type": "object",
+      "description": "HTN/PDDL-like schema with preconditions/effects or methods."
+    },
+    "exec_code": {
+      "type": "string",
+      "description": "Parameterized Python code that uses MCP tools."
+    },
+    "policy": {
+      "type": "object",
+      "description": "Security/guardrail policy for the skill.",
+      "properties": {
+        "requires_hitl": { "type": "boolean", "default": false },
+        "network_scopes": { "type": "array", "items": { "type": "string" } },
+        "rate_limit_per_min": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "dependencies": {
+      "type": "array",
+      "items": { "type": "object", "properties": { "id": {"type": "string"}, "version": {"type": "integer"} }, "required": ["id", "version"] }
+    }
+  },
+  "examples": [
+    {
+      "id": "a0f9c4d0-5e1b-4f51-8a3e-11a0a77c2f3b",
+      "name": "search_tiktok_shop",
+      "version": 1,
+      "domain": "tiktok",
+      "description": "在 TikTok Shop 中根据查询词搜索商品并返回结果容器的选择器。",
+      "symbolic_schema": {"task": "search", "pre": ["at_url(site.home_url)"], "effects": ["results_present(results_container)"]},
+      "exec_code": "def run(query: str):\n    mcp.fill({\"kind\":\"semantic\",\"role\":\"searchbox\",\"name\":\"Search products\"}, query)\n    mcp.click({\"kind\":\"semantic\",\"role\":\"button\",\"name\":\"Search\"})\n    return True\n",
+      "policy": {"requires_hitl": false, "network_scopes": ["*.tiktok.com"]},
+      "dependencies": []
+    }
+  ]
+}
+

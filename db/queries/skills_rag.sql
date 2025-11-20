@@ -1,0 +1,50 @@
+-- Parameterized Top-K semantic retrieval with structured filters
+-- Usage (psql):
+--   WITH q AS (
+--     SELECT CAST($1 AS vector(1536)) AS qvec, CAST($2 AS TEXT) AS domain, CAST($3 AS INT) AS k
+--   )
+--   SELECT s.id, sv.version, s.name, s.domain, s.description, (1 - (se.embedding <=> q.qvec)) AS similarity
+--   FROM q
+--   JOIN skills s ON TRUE
+--   JOIN skill_versions sv ON sv.skill_id = s.id AND sv.status = 'published'
+--   JOIN skill_embeddings se ON se.skill_id = sv.skill_id AND se.version = sv.version
+--   WHERE (q.domain IS NULL OR s.domain = q.domain)
+--   ORDER BY se.embedding <=> q.qvec ASC
+--   LIMIT q.k;
+
+-- Combined semantic + lexical scoring (optional). Requires a tsv index.
+-- Setup:
+--   ALTER TABLE skills ADD COLUMN IF NOT EXISTS tsv tsvector;
+--   CREATE INDEX IF NOT EXISTS idx_skills_tsv ON skills USING GIN(tsv);
+--   UPDATE skills SET tsv = to_tsvector('simple', coalesce(name,'') || ' ' || coalesce(description,''));
+--   CREATE TRIGGER trg_skills_tsv_update BEFORE INSERT OR UPDATE ON skills FOR EACH ROW EXECUTE FUNCTION
+--     tsvector_update_trigger('tsv','pg_catalog.simple','name','description');
+
+-- Example hybrid query:
+--   WITH params AS (
+--     SELECT CAST($1 AS vector(1536)) AS qvec, CAST($2 AS TEXT) AS domain, CAST($3 AS TEXT) AS query_text, CAST($4 AS INT) AS k
+--   ), sem AS (
+--     SELECT s.id, sv.version, s.name, s.domain, s.description, (1 - (se.embedding <=> p.qvec)) AS sem_sim
+--     FROM params p
+--     JOIN skills s ON TRUE
+--     JOIN skill_versions sv ON sv.skill_id = s.id AND sv.status = 'published'
+--     JOIN skill_embeddings se ON se.skill_id = sv.skill_id AND se.version = sv.version
+--     WHERE (p.domain IS NULL OR s.domain = p.domain)
+--     ORDER BY se.embedding <=> p.qvec ASC
+--     LIMIT 100
+--   ), lex AS (
+--     SELECT s.id, s.name, s.domain, s.description, ts_rank_cd(s.tsv, plainto_tsquery('simple', p.query_text)) AS lex_rank
+--     FROM params p
+--     JOIN skills s ON TRUE
+--     WHERE (p.domain IS NULL OR s.domain = p.domain)
+--     ORDER BY lex_rank DESC
+--     LIMIT 100
+--   )
+--   SELECT sem.id, v.version, sem.name, sem.domain, sem.description,
+--          0.7 * sem.sem_sim + 0.3 * coalesce(lex.lex_rank, 0) AS score
+--   FROM sem
+--   LEFT JOIN lex ON lex.id = sem.id
+--   JOIN skill_versions v ON v.skill_id = sem.id AND v.status = 'published'
+--   ORDER BY score DESC
+--   LIMIT (SELECT k FROM params);
+
